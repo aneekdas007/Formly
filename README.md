@@ -2,7 +2,7 @@
 
 **A simple, flexible form builder for creating, sharing, and managing forms.**
 
-[Live Demo](https://YOUR-VERCEL-URL.vercel.app) · [Report an Issue](https://github.com/aneekdas007/Formly/issues)
+[Live Demo](https://formly-woad-xi.vercel.app/) · [Report an Issue](https://github.com/aneekdas007/Formly/issues)
 
 ---
 
@@ -141,7 +141,7 @@ Use HTTPS in production and keep all private configuration files out of version 
 
 ## Deployment
 
-**Live Application:** [YOUR-VERCEL-URL]
+**Live Application:** [Formly](https://formly-woad-xi.vercel.app/)
 
 Deployment requires a PHP-compatible hosting environment for the backend. Vercel does not provide a built-in PHP runtime, so the PHP files in this repository will not run unchanged on its standard runtime.
 
