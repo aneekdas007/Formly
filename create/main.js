@@ -1,13 +1,51 @@
-
 var questionsArea = document.getElementById('questionsArea');
 var questionTemplate = document.getElementById('questionTemplate');
 var optionTemplate = document.getElementById('optionTemplate');
 var quizMode = document.getElementById('quizMode');
 var activeEdit = false;
+var editToken = new URLSearchParams(window.location.search).get('edit') || '';
 var formSlug = '';
 var viewLink = document.getElementById('viewLink');
 var editLink = document.getElementById('editLink');
 var statusText = document.getElementById('statusText');
+
+var activeElement = null;
+
+function setActiveElement(element) {
+    if (activeElement) {
+        activeElement.classList.remove('is-active');
+    }
+
+    activeElement = element;
+
+    if (activeElement) {
+        activeElement.classList.add('is-active');
+    }
+
+    const editorActions = document.querySelector('.editorActions');
+
+    if (element && element.parentElement === questionsArea) {
+        element.insertAdjacentElement('afterend', editorActions);
+    } else {
+        questionsArea.insertAdjacentElement('afterbegin', editorActions);
+    }
+}
+
+function insertEditorElement(element, shouldActivate) {
+    if (
+        activeElement &&
+        activeElement.isConnected &&
+        activeElement.parentElement === questionsArea
+    ) {
+        activeElement.insertAdjacentElement('afterend', element);
+    } else {
+        questionsArea.appendChild(element);
+    }
+
+    if (shouldActivate !== false) {
+        setActiveElement(element);
+    }
+}
 
 function showMessage(message, title) {
     var box = document.getElementById('messageBox');
@@ -20,7 +58,6 @@ function showMessage(message, title) {
 function validateForm() {
     var title = document.getElementById('formName');
 
-    // 1. Form title validation
     if (!title.value.trim()) {
         showMessage('Please enter a title for your form.');
         title.focus();
@@ -30,7 +67,6 @@ function validateForm() {
 
     var questions = Array.from(questionsArea.querySelectorAll('.questSec'));
 
-    // 2. At least one question
     if (!questions.length) {
         showMessage('Your form must contain at least one question.');
         document.getElementById('addQuestion').scrollIntoView({
@@ -43,7 +79,6 @@ function validateForm() {
     for (var question of questions) {
         var prompt = question.querySelector('.questionInput');
 
-        // 3. Question title validation
         if (!prompt.value.trim()) {
             showMessage('Every question needs a question title.');
             prompt.focus();
@@ -53,14 +88,12 @@ function validateForm() {
 
         var type = question.querySelector('.questionType').value;
 
-        // 4. Choice question option validation
         if (['multiple_choice', 'checkboxes', 'dropdown'].includes(type)) {
             var options = Array.from(question.querySelectorAll('.optionText'))
                 .filter(function(input) {
                     return input.value.trim() !== '';
                 });
 
-            // Backend requires at least TWO non-empty options.
             if (options.length < 2) {
                 showMessage('Each choice-based question must have at least 2 non-empty options.');
                 question.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -81,7 +114,6 @@ function validateForm() {
         }
     }
 
-    // All validation checks passed.
     return true;
 }
 
@@ -91,7 +123,7 @@ function makeOption(question, value) {
     question.querySelector('.optionsArea').appendChild(option);
 }
 
-function addSection(data) {
+function addSection(data, shouldActivate) {
     data = data || {};
 
     var section = document.createElement('section');
@@ -117,11 +149,12 @@ function addSection(data) {
     section.appendChild(description);
     section.appendChild(remove);
 
-    questionsArea.appendChild(section);
+    insertEditorElement(section, shouldActivate);
+
     return section;
 }
 
-function addQuestion(data) {
+function addQuestion(data, shouldActivate) {
     data = data || {};
 
     var question = questionTemplate.content.firstElementChild.cloneNode(true);
@@ -139,7 +172,8 @@ function addQuestion(data) {
         makeOption(question, options[i]);
     }
 
-    questionsArea.appendChild(question);
+    insertEditorElement(question, shouldActivate);
+
     updateQuestionType(question);
     updateQuizMode();
 
@@ -262,11 +296,11 @@ function fillForm(form) {
 
     (form.questions || []).forEach(function(data) {
         if (data.type === 'section') {
-            addSection(data);
+            addSection(data, false);
             return;
         }
 
-        var question = addQuestion(data);
+        var question = addQuestion(data, false);
 
         if (['multiple_choice', 'checkboxes', 'dropdown'].includes(data.type)) {
             updateCorrectOptions(question, data.correct_answers || []);
@@ -276,16 +310,20 @@ function fillForm(form) {
     });
 
     if (!form.questions || form.questions.length === 0) {
-        addQuestion();
+        addQuestion(undefined, false);
     }
 
     updateQuizMode();
+    setActiveElement(null);
 }
 
 async function sendRequest(action, data) {
     var response = await fetch('../api.php?action=' + encodeURIComponent(action), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: Object.assign(
+            { 'Content-Type': 'application/json' },
+            editToken ? { 'X-Formly-Edit-Token': editToken } : {}
+        ),
         body: JSON.stringify(data || {})
     });
 
@@ -326,11 +364,12 @@ async function createForm(password) {
 
     activeEdit = true;
     formSlug = result.slug;
+    editToken = result.edit_token;
 
     showLinks(result);
     showSavedButtons();
 
-    history.replaceState(null, '', '?edit=' + encodeURIComponent(result.edit_link.split('edit=')[1]));
+    history.replaceState(null, '', '?edit=' + encodeURIComponent(editToken));
     statusText.textContent = 'Your form is published. Share the respondent link.';
 }
 
@@ -466,23 +505,41 @@ document.getElementById('messageBox').addEventListener('click', function(e) {
 });
 
 document.getElementById('addQuestion').addEventListener('click', function() {
-    addQuestion();
+    var question = addQuestion();
+    question.querySelector('.questionInput').focus();
 });
 
 document.getElementById('addSection').addEventListener('click', function() {
-    addSection();
+    var section = addSection();
+    section.querySelector('.headText').focus();
 });
 
 questionsArea.addEventListener('click', function(e) {
+    var editorElement = e.target.closest('.questSec, .sectionTitle');
+
+    if (editorElement) {
+        setActiveElement(editorElement);
+    }
+
     var question = e.target.closest('.questSec');
 
     if (e.target.classList.contains('deleteSection')) {
-        e.target.closest('.sectionTitle').remove();
+        var sectionToDelete = e.target.closest('.sectionTitle');
+
+        if (activeElement === sectionToDelete) {
+            setActiveElement(null);
+        }
+
+        sectionToDelete.remove();
         return;
     }
 
     if (e.target.classList.contains('deleteQuestion')) {
         if (document.querySelectorAll('.questSec').length > 1) {
+            if (activeElement === question) {
+                setActiveElement(null);
+            }
+
             question.remove();
         } else {
             showMessage('A form needs at least one question.');
@@ -505,6 +562,14 @@ questionsArea.addEventListener('click', function(e) {
         }
 
         updateCorrectOptions(question);
+    }
+});
+
+questionsArea.addEventListener('focusin', function(e) {
+    var editorElement = e.target.closest('.questSec, .sectionTitle');
+
+    if (editorElement) {
+        setActiveElement(editorElement);
     }
 });
 
@@ -541,12 +606,10 @@ quizMode.addEventListener('change', updateQuizMode);
 document.getElementById('saveForm').addEventListener('click', function(e) {
     e.preventDefault();
 
-    // Stop immediately if ANY validation fails.
     if (!validateForm()) {
         return;
     }
 
-    // Password popup opens ONLY after every form validation passes.
     showPasswordBox(false);
 });
 
@@ -630,5 +693,5 @@ document.getElementById('stopResponses').addEventListener('click', async functio
 if (editToken) {
     showPasswordBox(true);
 } else {
-    addQuestion();
+    addQuestion(undefined, false);
 }
